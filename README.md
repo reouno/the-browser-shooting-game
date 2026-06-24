@@ -3,6 +3,10 @@
 高難度・縦スクロール弾幕シューティング。**Vite + TypeScript + Phaser 3**。
 全グラフィックは手続き生成、サウンドは Web Audio で合成 — **外部アセットゼロ**。
 
+### ▶ いますぐ遊ぶ: https://reouno.github.io/the-browser-shooting-game/
+
+PC はキーボード、スマホは**端末を傾けて移動**（タップ=オーバードライブ / 長押し=フォーカス）。
+
 > 仕様の全文は [`GAME_DESIGN.md`](./GAME_DESIGN.md) を参照。
 
 ## 動かす
