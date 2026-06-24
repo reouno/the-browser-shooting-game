@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH, OVERDRIVE } from '../config';
+import { tilt } from '../systems/TiltControl';
 import type { HudState } from './GameScene';
 
 const FONT = 'monospace';
@@ -17,6 +18,7 @@ export class UIScene extends Phaser.Scene {
   private bannerSub!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
   private pauseText!: Phaser.GameObjects.Text;
+  private tiltText!: Phaser.GameObjects.Text;
 
   constructor() {
     super('UI');
@@ -88,6 +90,18 @@ export class UIScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(103);
+
+    // mobile tilt status (top-centre, under the boss bar area)
+    this.tiltText = this.add
+      .text(GAME_WIDTH / 2, 26, '', {
+        fontFamily: FONT,
+        fontSize: '11px',
+        color: '#6dff8f',
+        stroke: '#000',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(101);
   }
 
   update() {
@@ -135,10 +149,26 @@ export class UIScene extends Phaser.Scene {
     // pause
     this.pauseText.setText(hud.paused ? 'PAUSED' : '');
 
-    // control hint (adapts to input type)
+    // mobile tilt diagnostic: only shown while tilt is NOT active
+    if (IS_TOUCH && !tilt.enabled) {
+      const why =
+        tilt.status === 'denied'
+          ? 'motion access denied — allow it & reload'
+          : tilt.status === 'unsupported'
+            ? 'no motion sensor on this device'
+            : 'tap screen to enable';
+      this.tiltText.setText(`⚠ TILT OFF — ${why}`).setColor('#ffd24d');
+    } else {
+      this.tiltText.setText('');
+    }
+
+    // control hint (adapts to input mode)
+    const touchHint = tilt.enabled
+      ? 'TILT MOVE   HOLD FOCUS   TAP OVERDRIVE'
+      : 'DRAG MOVE   TAP OVERDRIVE';
     this.hintText.setText(
       IS_TOUCH
-        ? `TILT MOVE   HOLD FOCUS   TAP OVERDRIVE${hud.muted ? '   [MUTED]' : ''}`
+        ? `${touchHint}${hud.muted ? '   [MUTED]' : ''}`
         : `MOVE ←→↑↓/WASD  FOCUS SHIFT  OVERDRIVE SPACE  PAUSE P  MUTE M${hud.muted ? '  [MUTED]' : ''}`,
     );
   }

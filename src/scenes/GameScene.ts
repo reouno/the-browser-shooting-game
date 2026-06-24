@@ -82,10 +82,12 @@ export class GameScene extends Phaser.Scene {
   private keyMute!: Phaser.Input.Keyboard.Key;
   private paused = false;
 
-  // touch input (mobile): tap = overdrive, hold = focus
+  // touch input (mobile): tap = overdrive; tilt-on → hold = focus; tilt-off → drag = move
   private pointerDownAt = 0;
   private pointerMoved = false;
   private pointerStart = { x: 0, y: 0 };
+  private dragging = false;
+  private dragTarget = { x: 0, y: 0 };
 
   // starfield
   private stars: { img: Phaser.GameObjects.Image; speed: number }[] = [];
@@ -226,7 +228,10 @@ export class GameScene extends Phaser.Scene {
     const dScaled = d * this.timeScale;
 
     // entities
-    if (this.phase !== 'gameover') this.player.update(time, this.hud.overdriveActive);
+    if (this.phase !== 'gameover') {
+      this.player.update(time, this.hud.overdriveActive);
+      this.applyTouchDrag(); // overrides velocity when finger-dragging (tilt off)
+    }
 
     this.enemies.getChildren().forEach((obj) => {
       const e = obj as Enemy;
@@ -607,28 +612,58 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  // ── Touch controls (mobile): tap = overdrive, hold = focus ─────────────────
+  // ── Touch controls (mobile) ────────────────────────────────────────────────
+  // tap = overdrive. With tilt active: hold = focus. Without tilt (sensor blocked
+  // / unsupported): drag your finger and the ship follows it — so the game is
+  // always playable on a phone.
   private setupTouch() {
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (!this.isTouch(p) || this.paused) return;
       this.pointerDownAt = this.time.now;
       this.pointerMoved = false;
       this.pointerStart = { x: p.x, y: p.y };
-      this.player.externalFocus = true;
+      if (tilt.enabled) {
+        this.player.externalFocus = true; // hold to focus
+      } else {
+        this.dragging = true; // drag to move
+        this.setDragTarget(p);
+      }
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (!p.isDown || !this.isTouch(p)) return;
       if (Phaser.Math.Distance.Between(p.x, p.y, this.pointerStart.x, this.pointerStart.y) > 14) {
         this.pointerMoved = true;
       }
+      if (this.dragging && !tilt.enabled) this.setDragTarget(p);
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (!this.isTouch(p)) return;
       this.player.externalFocus = false;
+      this.dragging = false;
       if (this.paused || this.phase === 'gameover') return;
       const held = this.time.now - this.pointerDownAt;
       if (held < 200 && !this.pointerMoved) this.tryOverdrive(); // quick tap = overdrive
     });
+  }
+
+  private setDragTarget(p: Phaser.Input.Pointer) {
+    // sit the ship a little above the finger so it isn't hidden
+    this.dragTarget.x = p.x;
+    this.dragTarget.y = p.y - 60;
+  }
+
+  /** Drive the ship toward the finger when dragging (tilt-off fallback). */
+  private applyTouchDrag() {
+    if (!this.dragging || tilt.enabled || this.phase === 'gameover') return;
+    const dx = this.dragTarget.x - this.player.x;
+    const dy = this.dragTarget.y - this.player.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 2) {
+      this.player.setVelocity(0, 0);
+      return;
+    }
+    const sp = Math.min(dist * 14, 1000); // rush to finger, then settle
+    this.player.setVelocity((dx / dist) * sp, (dy / dist) * sp);
   }
 
   private isTouch(p: Phaser.Input.Pointer): boolean {

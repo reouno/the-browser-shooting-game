@@ -6,8 +6,9 @@
 // Values are returned as x/y in [-1, 1], relative to a calibrated neutral pose
 // (whatever angle the phone is held at when calibrate() is called).
 //
-// iOS 13+ requires DeviceOrientationEvent.requestPermission() from a user
-// gesture — call requestPermission() inside a tap/click handler.
+// iOS 13+ requires DeviceOrientationEvent.requestPermission() to be called
+// synchronously inside a REAL DOM user-gesture handler (a deferred Phaser input
+// callback does NOT count). main.ts wires this on the first window pointer/touch.
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -15,14 +16,17 @@ const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi 
 const INVERT_Y = 1;
 
 class TiltControl {
-  /** true once we've received at least one real reading and attached */
+  /** true once we've received at least one real reading */
   enabled = false;
   /** movement output in [-1, 1] */
   x = 0;
   y = 0;
+  /** short human-readable status for on-screen diagnostics */
+  status = 'init';
 
   private supported = false;
   private attached = false;
+  private requested = false;
   private hasReading = false;
   private beta = 0;
   private gamma = 0;
@@ -35,31 +39,51 @@ class TiltControl {
 
   init() {
     this.supported = typeof window !== 'undefined' && 'DeviceOrientationEvent' in window;
+    if (!this.supported) this.status = 'unsupported';
   }
 
   isSupported() {
     return this.supported;
   }
 
+  /** raw debug snapshot */
+  debug() {
+    return `b${Math.round(this.beta)} g${Math.round(this.gamma)}`;
+  }
+
   /**
-   * Ask for permission (iOS) and start listening. Safe to call on Android /
-   * desktop too — it just attaches (or no-ops if unsupported). Must be invoked
-   * from a user gesture on iOS. Returns whether listening started.
+   * Ask for permission (iOS) and start listening. MUST be called from a real
+   * DOM user-gesture on iOS. Idempotent — safe to call repeatedly. On Android /
+   * desktop there is no permission gate, so it just attaches.
    */
   async requestPermission(): Promise<boolean> {
-    if (!this.supported) return false;
+    if (this.requested) return this.attached;
+    this.requested = true;
+    this.init();
+    if (!this.supported) {
+      this.status = 'unsupported';
+      return false;
+    }
     const DOE = window.DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
     };
     if (typeof DOE.requestPermission === 'function') {
+      this.status = 'asking';
       try {
         const res = await DOE.requestPermission();
-        if (res !== 'granted') return false;
+        if (res !== 'granted') {
+          this.status = 'denied';
+          this.requested = false; // allow a retry on a later tap
+          return false;
+        }
       } catch {
+        this.status = 'error';
+        this.requested = false;
         return false;
       }
     }
     this.attach();
+    this.status = 'listening';
     return true;
   }
 
@@ -67,6 +91,8 @@ class TiltControl {
     if (this.attached) return;
     this.attached = true;
     window.addEventListener('deviceorientation', this.onOrient, true);
+    // some Android devices only emit the absolute variant
+    window.addEventListener('deviceorientationabsolute', this.onOrient as EventListener, true);
   }
 
   private onOrient = (e: DeviceOrientationEvent) => {
@@ -78,6 +104,7 @@ class TiltControl {
       this.baseBeta = e.beta;
       this.baseGamma = e.gamma;
       this.enabled = true;
+      this.status = 'on';
     }
   };
 

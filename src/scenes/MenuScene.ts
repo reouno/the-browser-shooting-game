@@ -1,7 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../config';
 import { audio } from '../systems/AudioManager';
-import { tilt } from '../systems/TiltControl';
 
 const IS_TOUCH = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
@@ -68,7 +67,7 @@ export class MenuScene extends Phaser.Scene {
     const help = IS_TOUCH
       ? [
           'TILT your phone to MOVE',
-          'HOLD screen = FOCUS (slow + precise)',
+          '(or DRAG the ship if tilt is unavailable)',
           'TAP screen = OVERDRIVE (when gauge full)',
           '',
           'GRAZE bullets to charge OVERDRIVE.',
@@ -98,9 +97,7 @@ export class MenuScene extends Phaser.Scene {
       audio.init();
       audio.resume();
       audio.play('select');
-      tilt.init();
-      // iOS needs this from a user gesture; resolves async, harmless elsewhere
-      void tilt.requestPermission();
+      // motion-sensor permission is requested from the real DOM gesture in main.ts
       this.cameras.main.fade(350, 5, 6, 13);
       this.time.delayedCall(360, () => this.scene.start('Game', { level: 1 }));
     };
